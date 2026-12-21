@@ -47,3 +47,13 @@ po/*~
 
 # RStudio Connect folder
 rsconnect/
+
+data/*.csv
+*.html
+.Rhistory
+.RData
+.Rproj.user/
+*_files/
+*_cache/
+*.knit.md
+.DS_Store
