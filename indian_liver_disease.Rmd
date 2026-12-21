@@ -1,761 +1,1289 @@
+
 ---
-Author: "Ali Akhlaghi"
+title: "Liver Disease Classification and Biomarker Analysis"
+author: "Ali Akhlaghi"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
 ---
-Initial Introduction to the Dataset: Indian Liver Patient:
 
-This dataset consists of 583 samples from patients (and some non-patients), with recorded biochemical features of their blood. Key columns include:
+# Environment Setup
 
-1- Age: The age of the patient
-2- Gender: The gender
-3- Total_Bilirubin, Direct_Bilirubin: Levels of total and direct bilirubin
-4- Alkaline_Phosphotase, Alamine_Aminotransferase, Aspartate_Aminotransferase: Liver enzymes
-5- Total_Protiens, Albumin, Albumin_and_Globulin_Ratio: Protein-related indicators
-6- Dataset: Class label (1 = liver disease, 2 = no liver disease)
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  fig.width = 9,
+  fig.height = 5
+)
 
-
-### Reading the Data:
-```{r}
-df <- read.csv("./indian_liver_patient.csv")
-```
-
-### Structure of the Data:
-```{r}
-str(df)
-```
-### gender distribution
-Q: What is the gender distribution in the dataset?
-```{r}
-ggplot(df, aes(x = Gender, fill = Gender)) +
-  geom_bar() +
-  scale_fill_manual(values = c("Male" = "skyblue", "Female" = "pink")) +
-  labs(title = "Gender Distribution",
-       x = "Gender",
-       y = "Count") +
-  theme_minimal()
-```
-### Histogram of Age
-```{r}
-# Visualizing age distribution
 library(ggplot2)
-ggplot(df, aes(x = Age)) +
-  geom_histogram(binwidth = 5, fill = "tomato", color = "black") +
-  labs(title = "Age Distribution of Patients", x = "Age", y = "Frequency")
-```
-
-### Handling Missing Values:
-```{r}
-colSums(is.na(df))
-```
-As we can see, We don't have any missing values in this data set, except for 4 records in the 'Albumin_and_Globulin_Ratio' feature. 4 samples out of 583 samples are not too significant, so we can remove them:
-
-```{r}
-# remove the rows with missing values
-df <- na.omit(df) # instead of this command we can use drop_na but I wanted to try this command
-colSums(is.na(df))
-```
-rest of data inspection:
-```{r}
-library(ggplot2)
-```
-
-Q: How many patients have liver disease (Case) versus those who do not (Control)?
-```{r}
-# Convert Dataset to a factor with labels: 1 = Case, 2 = Control
-df$Group <- factor(df$Dataset, levels = c(1, 2), labels = c("Case", "Control"))
-
-# Bar plot with different colors for Case and Control
-ggplot(df, aes(x = Group, fill = Group)) +
-  geom_bar() +
-  scale_fill_manual(values = c("Case" = "red", "Control" = "green")) +
-  labs(title = "Number of Patients With and Without Liver Disease",
-       x = "Group (Case = Disease, Control = No Disease)",
-       y = "Count") +
-  theme_minimal()
-```
-Q: Descriptive Statistics for each group separately to find out whether the distribution of blood variables in patients differs from that of healthy individuals provides a background for future statistical tests:
-
-```{r group_barplot}
 library(dplyr)
+library(tidyr)
+library(corrplot)
+library(caTools)
+library(pROC)
+library(shiny)
+
+set.seed(123)
 ```
 
-```{r}
-# Select only numeric columns
-numeric_columns <- df %>%
-  select(where(is.numeric))
+# Dataset Overview
 
-# Add the group info
-numeric_columns$Group <- df$Group
+This project investigates the relationship between demographic characteristics, biochemical biomarkers, and recorded liver disease status using the Indian Liver Patient Dataset (ILPD).
 
-# Summarize statistics for each group
-numeric_summary <- numeric_columns %>%
-  group_by(Group) %>%
-  summarise(across(.cols = everything(),
-                   .fns = list(mean = mean,
-                               median = median,
-                               min = min,
-                               max = max,
-                               IQR = IQR),
-                   .names = "{.col}_{.fn}"))
+The dataset contains 583 records with demographic information, liver enzyme measurements, bilirubin levels, and protein-related biomarkers.
 
-# View the summary
-print(numeric_summary)
+The objectives are to:
+
+- Explore the distribution and quality of clinical data.
+- Investigate associations between biomarkers and disease status.
+- Examine relationships between clinical variables.
+- Develop a binary logistic regression classifier.
+- Evaluate classification performance on held-out data.
+- Provide an interactive dashboard for exploratory analysis.
+
+The target variable, `Dataset`, represents recorded disease status:
+
+- 1: Liver disease
+- 2: No liver disease
+
+Data source: [Indian Liver Patient Dataset](https://www.kaggle.com/datasets/uciml/indian-liver-patient-records)
+
+# Data Loading
+
+```{r data-loading}
+data_path <- file.path("data", "indian_liver_patient.csv")
+
+if (!file.exists(data_path)) {
+  stop("Dataset not found. Place indian_liver_patient.csv in the data directory.")
+}
+
+raw_df <- read.csv(data_path)
+
+dim(raw_df)
+head(raw_df)
 ```
 
-checking normality to find out some significant differences in the future:
-I used Shapiro_wilk method for checking the normality:
+# Data Quality Assessment
 
-```{r}
-# Create list of numeric features
-features <- c("Total_Bilirubin", "Direct_Bilirubin", "Alkaline_Phosphotase",
-              "Alamine_Aminotransferase", "Aspartate_Aminotransferase",
-              "Total_Protiens", "Albumin", "Albumin_and_Globulin_Ratio")
+## Dataset Structure
 
-# Create empty list to store results
-normality_results <- list()
+```{r dataset-structure}
+str(raw_df)
+summary(raw_df)
+```
 
-# Loop through each variable and test normality in each group
-for (var in features) {
-  group1 <- df[df$Group == "Case", var]
-  group2 <- df[df$Group == "Control", var]
-  
-  result1 <- shapiro.test(group1)
-  result2 <- shapiro.test(group2)
-  
-  normality_results[[var]] <- data.frame(
-    Variable = var,
-    Group = c("Case", "Control"),
-    Shapiro_p = c(result1$p.value, result2$p.value)
+## Schema Validation
+
+```{r schema-validation}
+features <- c(
+  "Total_Bilirubin",
+  "Direct_Bilirubin",
+  "Alkaline_Phosphotase",
+  "Alamine_Aminotransferase",
+  "Aspartate_Aminotransferase",
+  "Total_Protiens",
+  "Albumin",
+  "Albumin_and_Globulin_Ratio"
+)
+
+required_columns <- c(
+  "Age",
+  "Gender",
+  features,
+  "Dataset"
+)
+
+missing_columns <- setdiff(required_columns, names(raw_df))
+
+if (length(missing_columns) > 0) {
+  stop(
+    paste(
+      "Missing required columns:",
+      paste(missing_columns, collapse = ", ")
+    )
   )
 }
 
-# Combine all into one data frame
-normality_df <- do.call(rbind, normality_results)
-
-# View result
-print(normality_df)
-```
-
-Almost all features in both the Case and Control groups have very small p-values which means that the data distribution is significantly different from normality.
-
-Q: Is there any significant difference in Total Bilirubin levels between liver disease patients and healthy individuals?
-
-```{r}
-# Create an empty data frame to store results
-wilcox_results <- data.frame()
-
-# Loop through each variable
-for (var in features) {
-  case_vals <- df[df$Group == "Case", var]
-  control_vals <- df[df$Group == "Control", var]
-  
-  test_result <- wilcox.test(case_vals, control_vals, exact = FALSE)
-  # Store results(I used rbind to make a cleaned table of outcomes)
-  wilcox_results <- rbind(wilcox_results, data.frame(
-    Variable = var,
-    U_statistic = test_result$statistic,
-    p_value = test_result$p.value,
-    Median_Case = median(case_vals, na.rm = TRUE),
-    Median_Control = median(control_vals, na.rm = TRUE)
-  ))
+if (!all(raw_df$Dataset %in% c(1, 2))) {
+  stop("Unexpected or missing target labels.")
 }
 
-# View the result
-print(wilcox_results)
+numeric_features <- c("Age", features)
+
+if (!all(sapply(raw_df[numeric_features], is.numeric))) {
+  stop("Unexpected non-numeric clinical features.")
+}
 ```
-A: Yes, the difference is statistically significant (p < 0.05).
 
+## Missing Values
 
-Q: Chi-Square Test: Is Gender Associated with Liver Disease?
-```{r}
-# Create a contingency table
+```{r missing-values}
+missing_summary <- data.frame(
+  Feature = names(raw_df),
+  Missing_Count = colSums(is.na(raw_df)),
+  Missing_Percentage = round(
+    colMeans(is.na(raw_df)) * 100,
+    2
+  )
+)
+
+print(missing_summary)
+```
+
+## Duplicate Records
+
+```{r duplicate-records}
+duplicate_count <- sum(duplicated(raw_df))
+
+data.frame(
+  Total_Records = nrow(raw_df),
+  Duplicate_Records = duplicate_count,
+  Duplicate_Percentage = round(
+    duplicate_count / nrow(raw_df) * 100,
+    2
+  )
+)
+```
+
+Identical records are reported but not automatically removed because the dataset does not provide unique patient identifiers. Identical measurements do not necessarily represent the same patient.
+
+# Data Preprocessing
+
+Records containing missing values in the required clinical variables are excluded from the complete-case analysis.
+
+The original disease status column is preserved, and separate variables are created for statistical analysis and binary classification.
+
+```{r preprocessing}
+df <- raw_df %>%
+  select(all_of(required_columns)) %>%
+  drop_na() %>%
+  mutate(
+    Gender = factor(Gender),
+    Group = factor(
+      Dataset,
+      levels = c(1, 2),
+      labels = c("Case", "Control")
+    ),
+    Label = ifelse(Dataset == 1, 1, 0)
+  )
+
+data.frame(
+  Original_Records = nrow(raw_df),
+  Remaining_Records = nrow(df),
+  Removed_Records = nrow(raw_df) - nrow(df)
+)
+```
+
+## Data Validation
+
+```{r data-validation}
+stopifnot(
+  sum(is.na(df)) == 0,
+  all(df$Label %in% c(0, 1)),
+  all(df$Age > 0)
+)
+
+summary(df)
+```
+
+# Exploratory Data Analysis
+
+## Disease Status Distribution
+
+```{r target-distribution}
+class_distribution <- df %>%
+  count(Group) %>%
+  mutate(
+    Percentage = round(n / sum(n) * 100, 2)
+  )
+
+print(class_distribution)
+
+ggplot(class_distribution, aes(x = Group, y = n, fill = Group)) +
+  geom_col(width = 0.6) +
+  geom_text(
+    aes(label = paste0(Percentage, "%")),
+    vjust = -0.5
+  ) +
+  scale_fill_manual(
+    values = c("Case" = "#B44C43", "Control" = "#467A91")
+  ) +
+  labs(
+    title = "Distribution of Liver Disease Status",
+    x = "Disease Status",
+    y = "Number of Records"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+Class distribution is examined to identify potential imbalance before developing the classification model.
+
+## Gender Distribution
+
+```{r gender-distribution}
+ggplot(df, aes(x = Gender, fill = Gender)) +
+  geom_bar(width = 0.6) +
+  labs(
+    title = "Gender Distribution",
+    x = "Gender",
+    y = "Number of Records"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+## Age Distribution
+
+```{r age-distribution}
+ggplot(df, aes(x = Age)) +
+  geom_histogram(
+    binwidth = 5,
+    fill = "#467A91",
+    color = "white"
+  ) +
+  labs(
+    title = "Age Distribution",
+    x = "Age (years)",
+    y = "Frequency"
+  ) +
+  theme_minimal()
+```
+
+## Age Distribution by Disease Status
+
+```{r age-by-group}
+ggplot(df, aes(x = Age, fill = Group)) +
+  geom_histogram(
+    binwidth = 5,
+    position = "identity",
+    alpha = 0.6
+  ) +
+  labs(
+    title = "Age Distribution by Disease Status",
+    x = "Age (years)",
+    y = "Frequency",
+    fill = "Disease Status"
+  ) +
+  theme_minimal()
+```
+
+## Descriptive Statistics
+
+```{r descriptive-statistics}
+numeric_summary <- df %>%
+  select(Group, all_of(numeric_features)) %>%
+  pivot_longer(
+    cols = -Group,
+    names_to = "Feature",
+    values_to = "Value"
+  ) %>%
+  group_by(Group, Feature) %>%
+  summarise(
+    Count = n(),
+    Mean = mean(Value),
+    SD = sd(Value),
+    Median = median(Value),
+    Minimum = min(Value),
+    Maximum = max(Value),
+    IQR = IQR(Value),
+    .groups = "drop"
+  )
+
+knitr::kable(numeric_summary, digits = 3)
+```
+
+## Biomarker Distributions
+
+```{r biomarker-distributions, fig.height=9}
+df_long <- df %>%
+  select(Group, all_of(features)) %>%
+  pivot_longer(
+    cols = -Group,
+    names_to = "Biomarker",
+    values_to = "Value"
+  )
+
+ggplot(df_long, aes(x = Value, fill = Group)) +
+  geom_histogram(
+    bins = 30,
+    alpha = 0.6,
+    position = "identity"
+  ) +
+  facet_wrap(
+    ~ Biomarker,
+    scales = "free",
+    ncol = 3
+  ) +
+  labs(
+    title = "Distribution of Clinical Biomarkers",
+    x = "Measured Value",
+    y = "Frequency",
+    fill = "Disease Status"
+  ) +
+  theme_minimal()
+```
+
+# Statistical Analysis
+
+## Normality Assessment
+
+The Shapiro-Wilk test is applied to each biomarker separately within the case and control groups.
+
+```{r normality-assessment}
+normality_results <- lapply(features, function(feature) {
+  case_values <- df[df$Group == "Case", feature]
+  control_values <- df[df$Group == "Control", feature]
+
+  data.frame(
+    Feature = feature,
+    Group = c("Case", "Control"),
+    P_Value = c(
+      shapiro.test(case_values)$p.value,
+      shapiro.test(control_values)$p.value
+    )
+  )
+})
+
+normality_df <- bind_rows(normality_results) %>%
+  mutate(
+    Distribution = ifelse(
+      P_Value < 0.05,
+      "Evidence of non-normality",
+      "Normality not rejected"
+    )
+  )
+
+knitr::kable(normality_df, digits = 5)
+```
+
+Given the potentially skewed distributions of clinical biomarkers, non-parametric tests are used for the primary group comparisons.
+
+## Biomarker Differences by Disease Status
+
+The Wilcoxon rank-sum test evaluates differences in biomarker distributions between case and control groups.
+
+Bonferroni correction is applied across the eight biomarker comparisons.
+
+```{r biomarker-comparison}
+wilcox_results <- lapply(features, function(feature) {
+  case_values <- df[df$Group == "Case", feature]
+  control_values <- df[df$Group == "Control", feature]
+
+  result <- wilcox.test(
+    case_values,
+    control_values,
+    exact = FALSE
+  )
+
+  data.frame(
+    Feature = feature,
+    W_Statistic = unname(result$statistic),
+    Median_Case = median(case_values),
+    Median_Control = median(control_values),
+    P_Value = result$p.value
+  )
+})
+
+wilcox_results <- bind_rows(wilcox_results) %>%
+  mutate(
+    Adjusted_P_Value = p.adjust(
+      P_Value,
+      method = "bonferroni"
+    ),
+    Significant = Adjusted_P_Value < 0.05
+  ) %>%
+  arrange(Adjusted_P_Value)
+
+knitr::kable(wilcox_results, digits = 5)
+```
+
+## Visualization of Biomarker Differences
+
+```{r biomarker-boxplots, fig.height=9}
+ggplot(df_long, aes(x = Group, y = Value, fill = Group)) +
+  geom_boxplot(alpha = 0.8) +
+  facet_wrap(
+    ~ Biomarker,
+    scales = "free_y",
+    ncol = 3
+  ) +
+  scale_fill_manual(
+    values = c("Case" = "#B44C43", "Control" = "#467A91")
+  ) +
+  labs(
+    title = "Clinical Biomarkers by Disease Status",
+    x = "Disease Status",
+    y = "Measured Value"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+```
+
+## Association Between Gender and Disease Status
+
+```{r gender-association}
 gender_table <- table(df$Gender, df$Group)
 
-# Perform Chi-squared test
-chi_result <- chisq.test(gender_table)
-print(chi_result)
+print(gender_table)
+
+gender_test <- chisq.test(gender_table)
+
+print(gender_test)
+print(gender_test$expected)
 ```
-A: The Chi-square test showed no statistically significant association between gender and liver disease status (p_value = 0.064). Therefore, we fail to reject the null hypothesis. However, the p-value being close to the 0.05 threshold suggests a possible trend that might warrant further investigation with a larger sample size."
 
-### comparing all the features between two groups with plots or
-Q: Is there a statistically significant difference in all features levels between Case and Control groups?
-
-```{r}
-p <- wilcox.test(df$Total_Bilirubin ~ df$Group)$p.value
-sig <- ifelse(p < 0.05, "Significant", "Not Significant")
-
-ggplot(df, aes(x = Group, y = Total_Bilirubin, fill = Group)) +
-  geom_boxplot() +
-  scale_fill_manual(values = c("Case" = "red", "Control" = "green")) +
-  labs(title = paste("Total Bilirubin by Group (", sig, ")"),
-       subtitle = paste("Wilcoxon p-value =", signif(p, 3)),
-       x = "Group", y = "Total Bilirubin (mg/dL)") +
+```{r gender-association-plot}
+ggplot(df, aes(x = Gender, fill = Group)) +
+  geom_bar(position = "fill") +
+  scale_y_continuous(
+    labels = function(x) paste0(round(x * 100), "%")
+  ) +
+  labs(
+    title = "Disease Status Distribution by Gender",
+    x = "Gender",
+    y = "Proportion",
+    fill = "Disease Status"
+  ) +
   theme_minimal()
 ```
 
-```{r}
-p <- wilcox.test(df$Direct_Bilirubin ~ df$Group)$p.value
-sig <- ifelse(p < 0.05, "Significant", "Not Significant")
+## Biomarker Differences by Gender
 
-ggplot(df, aes(x = Group, y = Direct_Bilirubin, fill = Group)) +
-  geom_boxplot() +
-  scale_fill_manual(values = c("Case" = "red", "Control" = "green")) +
-  labs(title = paste("Direct Bilirubin by Group (", sig, ")"),
-       subtitle = paste("Wilcoxon p-value =", signif(p, 3)),
-       x = "Group", y = "Direct Bilirubin (mg/dL)") +
-  theme_minimal()
+```{r gender-biomarker-tests}
+gender_results <- lapply(features, function(feature) {
+  test_formula <- reformulate(
+    "Gender",
+    response = feature
+  )
+
+  result <- wilcox.test(
+    test_formula,
+    data = df,
+    exact = FALSE
+  )
+
+  data.frame(
+    Feature = feature,
+    P_Value = result$p.value
+  )
+})
+
+gender_results <- bind_rows(gender_results) %>%
+  mutate(
+    Adjusted_P_Value = p.adjust(
+      P_Value,
+      method = "bonferroni"
+    ),
+    Significant = Adjusted_P_Value < 0.05
+  ) %>%
+  arrange(Adjusted_P_Value)
+
+knitr::kable(gender_results, digits = 5)
 ```
 
-```{r}
-p <- wilcox.test(df$Alkaline_Phosphotase ~ df$Group)$p.value
-sig <- ifelse(p < 0.05, "Significant", "Not Significant")
+## Biomarker Differences Across Age Groups
 
-ggplot(df, aes(x = Group, y = Alkaline_Phosphotase, fill = Group)) +
-  geom_boxplot() +
-  scale_fill_manual(values = c("Case" = "red", "Control" = "green")) +
-  labs(title = paste("Alkaline Phosphotase by Group (", sig, ")"),
-       subtitle = paste("Wilcoxon p-value =", signif(p, 3)),
-       x = "Group", y = "Alkaline Phosphotase (U/L)") +
-  theme_minimal()
+```{r age-groups}
+df <- df %>%
+  mutate(
+    AgeGroup = cut(
+      Age,
+      breaks = c(0, 30, 40, 50, 60, 70, 80, Inf),
+      labels = c(
+        "<=30",
+        "31-40",
+        "41-50",
+        "51-60",
+        "61-70",
+        "71-80",
+        ">80"
+      )
+    )
+  )
+
+table(df$AgeGroup)
 ```
 
-```{r}
-p <- wilcox.test(df$Alamine_Aminotransferase ~ df$Group)$p.value
-sig <- ifelse(p < 0.05, "Significant", "Not Significant")
+```{r age-group-tests}
+age_results <- lapply(features, function(feature) {
+  test_formula <- reformulate(
+    "AgeGroup",
+    response = feature
+  )
 
-ggplot(df, aes(x = Group, y = Alamine_Aminotransferase, fill = Group)) +
-  geom_boxplot() +
-  scale_fill_manual(values = c("Case" = "red", "Control" = "green")) +
-  labs(title = paste("Alamine Aminotransferase (ALT) by Group (", sig, ")"),
-       subtitle = paste("Wilcoxon p-value =", signif(p, 3)),
-       x = "Group", y = "ALT (U/L)") +
-  theme_minimal()
+  result <- kruskal.test(
+    test_formula,
+    data = df
+  )
+
+  data.frame(
+    Feature = feature,
+    Statistic = unname(result$statistic),
+    P_Value = result$p.value
+  )
+})
+
+age_results <- bind_rows(age_results) %>%
+  mutate(
+    Adjusted_P_Value = p.adjust(
+      P_Value,
+      method = "bonferroni"
+    ),
+    Significant = Adjusted_P_Value < 0.05
+  ) %>%
+  arrange(Adjusted_P_Value)
+
+knitr::kable(age_results, digits = 5)
 ```
-```{r}
-p <- wilcox.test(df$Aspartate_Aminotransferase ~ df$Group)$p.value
-sig <- ifelse(p < 0.05, "Significant", "Not Significant")
 
-ggplot(df, aes(x = Group, y = Aspartate_Aminotransferase, fill = Group)) +
-  geom_boxplot() +
-  scale_fill_manual(values = c("Case" = "red", "Control" = "green")) +
-  labs(title = paste("Aspartate Aminotransferase (AST) by Group (", sig, ")"),
-       subtitle = paste("Wilcoxon p-value =", signif(p, 3)),
-       x = "Group", y = "AST (U/L)") +
-  theme_minimal()
+# Correlation Analysis
+
+Spearman correlation is used to investigate monotonic relationships between numeric clinical features without assuming normally distributed variables.
+
+Disease labels are excluded from the correlation matrix.
+
+```{r correlation-matrix, fig.height=8}
+correlation_data <- df %>%
+  select(all_of(numeric_features))
+
+cor_matrix <- cor(
+  correlation_data,
+  method = "spearman"
+)
+
+corrplot(
+  cor_matrix,
+  method = "color",
+  type = "upper",
+  tl.col = "black",
+  tl.srt = 45,
+  addCoef.col = "black",
+  number.cex = 0.7,
+  tl.cex = 0.8,
+  diag = FALSE
+)
 ```
 
-```{r}
-p <- wilcox.test(df$Total_Protiens ~ df$Group)$p.value
-sig <- ifelse(p < 0.05, "Significant", "Not Significant")
+## Age and Total Bilirubin
 
-ggplot(df, aes(x = Group, y = Total_Protiens, fill = Group)) +
-  geom_boxplot() +
-  scale_fill_manual(values = c("Case" = "red", "Control" = "green")) +
-  labs(title = paste("Total Proteins by Group (", sig, ")"),
-       subtitle = paste("Wilcoxon p-value =", signif(p, 3)),
-       x = "Group", y = "Total Proteins (g/dL)") +
-  theme_minimal()
+```{r age-bilirubin-correlation}
+age_bilirubin_test <- cor.test(
+  df$Age,
+  df$Total_Bilirubin,
+  method = "spearman",
+  exact = FALSE
+)
+
+print(age_bilirubin_test)
 ```
-```{r boxplot_total_protein}
-p <- wilcox.test(df$Albumin ~ df$Group)$p.value
-sig <- ifelse(p < 0.05, "Significant", "Not Significant")
 
-ggplot(df, aes(x = Group, y = Albumin, fill = Group)) +
-  geom_boxplot() +
-  scale_fill_manual(values = c("Case" = "red", "Control" = "green")) +
-  labs(title = paste("Albumin by Group (", sig, ")"),
-       subtitle = paste("Wilcoxon p-value =", signif(p, 3)),
-       x = "Group", y = "Albumin (g/dL)") +
-  theme_minimal()
-```
-```{r boxplot_albumin}
-p <- wilcox.test(df$Albumin_and_Globulin_Ratio ~ df$Group)$p.value
-sig <- ifelse(p < 0.05, "Significant", "Not Significant")
-
-ggplot(df, aes(x = Group, y = Albumin_and_Globulin_Ratio, fill = Group)) +
-  geom_boxplot() +
-  scale_fill_manual(values = c("Case" = "red", "Control" = "green")) +
-  labs(title = paste("Albumin/Globulin Ratio by Group (", sig, ")"),
-       subtitle = paste("Wilcoxon p-value =", signif(p, 3)),
-       x = "Group", y = "A/G Ratio") +
-  theme_minimal()
-```
-A: As we can see, there is significant difference between the features of two groups except Total protein (p_value = 0.44)
-
-
-
-Now that we have analyzed the differences between patients and healthy individuals, it's time to explore potential correlations within the data.
-Some variables are likely to be associated with Total Bilirubin.
-Q: Can Total Bilirubin significantly predict Alkaline Phosphotase levels?
-
-```{r}
-# Linear regression: Total Bilirubin ~ Alkaline Phosphotase
-model_alp <- lm(Total_Bilirubin ~ Alkaline_Phosphotase, data = df)
-r2_alp <- summary(model_alp)$r.squared
-p_alp <- summary(model_alp)$coefficients[2, 4]
-sig_alp <- ifelse(p_alp < 0.05, "Significant", "Not Significant")
-
-# Regression plot
-ggplot(df, aes(x = Alkaline_Phosphotase, y = Total_Bilirubin)) +
-  geom_point(alpha = 0.6, color = "purple") +
-  geom_smooth(method = "lm", se = TRUE, color = "red") +
-  labs(title = paste("Regression: ALP vs Total Bilirubin (", sig_alp, ")", sep = ""),
-       subtitle = paste("R2 =", round(r2_alp, 3), " | p =", signif(p_alp, 3)),
-       x = "Alkaline Phosphotase (U/L)",
-       y = "Total Bilirubin (mg/dL)") +
-  theme_minimal()
-```
-A: A statistically significant positive association exists between ALP and Total Bilirubin. The relationship is weak (R2 = 4.3%), but higher ALP levels are generally associated with higher Bilirubin levels.
-
-
-Q: Is there a relationship(correlation) between age and total bilirubin levels?
-```{r}
-cor_test_result <- cor.test(df$Age, df$Total_Bilirubin, method = "spearman")
-print(cor_test_result)
-```
-A: There is a statistically significant but weak positive correlation between Age and Total Bilirubin levels (Spearman’s rho = 0.1135, p = 0.006).
-As age increases, Total Bilirubin levels tend to increase slightly, but the relationship is weak. I also generated a plot to ensure:
-```{r}
+```{r age-bilirubin-plot}
 ggplot(df, aes(x = Age, y = Total_Bilirubin)) +
-  geom_point() +
-  geom_smooth(method = 'lm')+
-  labs(title = "Age vs Total Bilirubin",
-       x = expression("Age (years)"),
-       y = expression("Total~Bilirubin~(mg/dL)"))
-```
-A: There does not appear to be a clear linear or non-linear relationship between age and total bilirubin based on this scatter plot. Further statistical analysis (e.g., correlation or regression) would be needed to confirm this observation.
-
-
-
-Q: Is there a significant linear relationship between AST levels and total bilirubin in patients?
-
-```{r}
-# Fit a linear regression model between AST and Total Bilirubin
-model_ast <- lm(Total_Bilirubin ~ Aspartate_Aminotransferase, data = df)
-
-# Extract R-squared and p-value from the model summary
-r2_ast <- summary(model_ast)$r.squared
-p_ast <- summary(model_ast)$coefficients[2,4]
-
-# Plot the regression line and data points
-ggplot(df, aes(x = Aspartate_Aminotransferase, y = Total_Bilirubin)) +
-  geom_point(alpha = 0.6, color = "darkblue") +  # scatter plot
-  geom_smooth(method = "lm", se = TRUE, color = "red") +  # regression line with confidence interval
-  labs(title = "Regression: AST vs Total Bilirubin",
-       subtitle = paste("R2 =", round(r2_ast, 3), " | p =", signif(p_ast, 3)),
-       x = "AST (U/L)",
-       y = "Total Bilirubin (mg/dL)") +
+  geom_point(alpha = 0.5) +
+  geom_smooth(method = "loess", se = TRUE) +
+  labs(
+    title = "Age and Total Bilirubin",
+    x = "Age (years)",
+    y = "Total Bilirubin (mg/dL)"
+  ) +
   theme_minimal()
 ```
-A: There is a statistically significant positive relationship between AST and Total Bilirubin. As AST increases, Total Bilirubin tends to increase slightly. However, the R2 value indicates that AST explains only about 5.7% of the variation in Total Bilirubin, which is weak in practical terms.
 
+# Regression Analysis
 
+## Univariate Linear Regression
 
-Q: Is there a significant linear relationship between total protein levels and total bilirubin?
+Individual linear regression models are fitted to investigate associations between selected biomarkers and total bilirubin.
 
-```{r}
-# Linear regression: Total Bilirubin ~ Total Proteins
-model_prot <- lm(Total_Bilirubin ~ Total_Protiens, data = df)
-r2_prot <- summary(model_prot)$r.squared
-p_prot <- summary(model_prot)$coefficients[2, 4]
-sig_prot <- ifelse(p_prot < 0.05, "Significant", "Not Significant")
+These models are exploratory and are not intended for clinical prediction.
 
-# Regression plot
-ggplot(df, aes(x = Total_Protiens, y = Total_Bilirubin)) +
-  geom_point(alpha = 0.6, color = "brown") +
-  geom_smooth(method = "lm", se = TRUE, color = "red") +
-  labs(title = paste("Regression: Total Proteins vs Total Bilirubin (", sig_prot, ")", sep = ""),
-       subtitle = paste("R2 =", round(r2_prot, 3), " | p =", signif(p_prot, 3)),
-       x = "Total Proteins (g/dL)",
-       y = "Total Bilirubin (mg/dL)") +
+```{r univariate-regression}
+regression_features <- c(
+  "Alkaline_Phosphotase",
+  "Alamine_Aminotransferase",
+  "Aspartate_Aminotransferase",
+  "Total_Protiens",
+  "Albumin",
+  "Albumin_and_Globulin_Ratio"
+)
+
+regression_results <- lapply(
+  regression_features,
+  function(feature) {
+    model_formula <- reformulate(
+      feature,
+      response = "Total_Bilirubin"
+    )
+
+    model <- lm(model_formula, data = df)
+    model_summary <- summary(model)
+
+    data.frame(
+      Feature = feature,
+      Coefficient = coef(model)[[2]],
+      R_Squared = model_summary$r.squared,
+      P_Value = model_summary$coefficients[2, 4]
+    )
+  }
+)
+
+regression_results <- bind_rows(regression_results) %>%
+  mutate(
+    Adjusted_P_Value = p.adjust(
+      P_Value,
+      method = "bonferroni"
+    )
+  ) %>%
+  arrange(desc(R_Squared))
+
+knitr::kable(regression_results, digits = 5)
+```
+
+## Regression Visualization
+
+```{r regression-plots, fig.height=9}
+regression_data <- df %>%
+  select(
+    Total_Bilirubin,
+    all_of(regression_features)
+  ) %>%
+  pivot_longer(
+    cols = -Total_Bilirubin,
+    names_to = "Biomarker",
+    values_to = "Value"
+  )
+
+ggplot(
+  regression_data,
+  aes(x = Value, y = Total_Bilirubin)
+) +
+  geom_point(alpha = 0.4) +
+  geom_smooth(
+    method = "lm",
+    se = TRUE,
+    color = "#B44C43"
+  ) +
+  facet_wrap(
+    ~ Biomarker,
+    scales = "free_x",
+    ncol = 2
+  ) +
+  labs(
+    title = "Biomarker Associations with Total Bilirubin",
+    x = "Biomarker Value",
+    y = "Total Bilirubin (mg/dL)"
+  ) +
   theme_minimal()
 ```
-A:
-- The scatter points are widely spread horizontally, but vertically clustered around the same bilirubin range.
-- The regression line is almost flat, confirming there's no trend.
-- R2 = 0 shows that total protein is not a predictor for total bilirubin.
-- High p-value supports the lack of association.
 
+## Multiple Linear Regression
 
-Q: Is there a significant linear relationship between the Albumin/Globulin (A/G) ratio and total bilirubin levels?
+```{r multiple-regression}
+multi_model <- lm(
+  Total_Bilirubin ~
+    Alkaline_Phosphotase +
+    Alamine_Aminotransferase +
+    Aspartate_Aminotransferase +
+    Albumin +
+    Albumin_and_Globulin_Ratio,
+  data = df
+)
 
-```{r}
-# Linear regression: Total Bilirubin ~ Albumin/Globulin Ratio
-model_ag <- lm(Total_Bilirubin ~ Albumin_and_Globulin_Ratio, data = df)
-r2_ag <- summary(model_ag)$r.squared
-p_ag <- summary(model_ag)$coefficients[2, 4]
-sig_ag <- ifelse(p_ag < 0.05, "Significant", "Not Significant")
-
-# Regression plot
-ggplot(df, aes(x = Albumin_and_Globulin_Ratio, y = Total_Bilirubin)) +
-  geom_point(alpha = 0.6, color = "darkred") +
-  geom_smooth(method = "lm", se = TRUE, color = "blue") +
-  labs(title = paste("Regression: A/G Ratio vs Total Bilirubin (", sig_ag, ")", sep = ""),
-       subtitle = paste("R2 =", round(r2_ag, 3), " | p =", signif(p_ag, 3)),
-       x = "Albumin/Globulin Ratio",
-       y = "Total Bilirubin (mg/dL)") +
-  theme_minimal()
-```
-A: The Albumin/Globulin Ratio is not a statistically significant predictor of Total Bilirubin levels in this dataset. The relationship appears weak and not meaningful in a clinical or statistical sense.
-
-
-Q: Do liver-related biochemical markers significantly differ between patients with liver disease and healthy individuals?
-Since the variables are not normally distributed (based on previous Shapiro tests), we use the Kruskal-Wallis test, which is a non-parametric alternative to ANOVA.
-
-```{r}
-# Perform Kruskal-Wallis tests for all relevant variables based on liver disease status
-kruskal.test(Alkaline_Phosphotase ~ factor(Dataset), data = df)
-kruskal.test(Alamine_Aminotransferase ~ factor(Dataset), data = df)
-kruskal.test(Aspartate_Aminotransferase ~ factor(Dataset), data = df)
-kruskal.test(Albumin ~ factor(Dataset), data = df)
-kruskal.test(Albumin_and_Globulin_Ratio ~ factor(Dataset), data = df)
-kruskal.test(Total_Protiens ~ factor(Dataset), data = df)
-```
-
-A: Among liver function biomarkers, Alkaline Phosphatase, ALT, AST, Albumin, and the A/G Ratio show statistically significant differences between diseased and healthy individuals, suggesting they are impacted by liver disease. Only Total Proteins do not exhibit a significant difference.
-
-
-Q: Do liver biomarkers differ significantly between males and females?
-```{r}
-# Convert Gender to factor
-df$Gender <- factor(df$Gender)
-
-# Kruskal-Wallis test for each liver-related variable by Gender
-kruskal.test(Alkaline_Phosphotase ~ Gender, data = df)  
-kruskal.test(Alamine_Aminotransferase ~ Gender, data = df)
-kruskal.test(Aspartate_Aminotransferase ~ Gender, data = df)
-kruskal.test(Albumin ~ Gender, data = df)
-kruskal.test(Total_Protiens ~ Gender, data = df)
-```
-
-A:
-- ALT and AST levels show very strong gender differences.
-- Albumin and Total Proteins show statistically significant but smaller differences.
-- Alkaline Phosphatase does not differ significantly by gender (p ≈ 0.064).
-
-
-
-Q: Are there differences in liver biomarkers across different age groups?
-```{r}
-# Create Age Groups (bins of 10 years)
-df$AgeGroup <- cut(df$Age,
-                   breaks = c(0, 30, 40, 50, 60, 70, 80, 100),
-                   labels = c("≤30", "31–40", "41–50", "51–60", "61–70", "71–80", ">80"),
-                   right = TRUE)
-
-# Kruskal-Wallis test for each liver-related variable by AgeGroup
-kruskal.test(Alkaline_Phosphotase ~ AgeGroup, data = df)  
-kruskal.test(Albumin ~ AgeGroup, data = df)              
-kruskal.test(Total_Protiens ~ AgeGroup, data = df)       
-```
-A: 
-- Albumin shows strong age-related variation. This could reflect physiological or disease-related changes with age.
-- Total Proteins also vary significantly, though less strongly.
-- Alkaline Phosphatase, surprisingly, does not vary significantly by age group in this dataset.
-
-
-
-Q: Can we predict the level of Total Bilirubin using a combination of multiple liver biomarkers?
-```{r}
-# Fit a multiple linear regression model to predict Total Bilirubin
-multi_model <- lm(Total_Bilirubin ~ Alkaline_Phosphotase +
-                    Alamine_Aminotransferase +
-                    Aspartate_Aminotransferase +
-                    Albumin +
-                    Albumin_and_Globulin_Ratio,
-                  data = df)
-
-# View model summary
 summary(multi_model)
 ```
-A:
-- The model shows that Alkaline Phosphatase and Albumin are significant predictors of total bilirubin.
-- ALT, AST, and A/G Ratio are not significant in the presence of other variables.
-- The predictive power is weak (R² = 12.2%), meaning there are likely other important predictors not included in the model.
-- This model is statistically valid but not strong for prediction.
 
+## Regression Diagnostics
 
+```{r regression-diagnostics, fig.height=7}
+par(mfrow = c(2, 2))
 
-Q: Do liver enzyme levels differ significantly between males and females?
-```{r}
-# Convert Gender to factor
-df$Gender <- factor(df$Gender)
+plot(multi_model)
 
-# 1. ALP Comparison by Gender
-wilcox.test(Alkaline_Phosphotase ~ Gender, data = df)
-
-# 2. ALT Comparison by Gender
-wilcox.test(Alamine_Aminotransferase ~ Gender, data = df)
-
-# 3. AST Comparison by Gender
-wilcox.test(Aspartate_Aminotransferase ~ Gender, data = df)
-
-# Boxplot for visualizing enzyme differences by Gender
-library(ggplot2)
-library(tidyr)
-
-# Reshape data to long format for faceted plotting
-df_long <- df %>%
-  pivot_longer(cols = c(Alkaline_Phosphotase, Alamine_Aminotransferase, Aspartate_Aminotransferase),
-               names_to = "Enzyme", values_to = "Value")
-
-ggplot(df_long, aes(x = Gender, y = Value, fill = Gender)) +
-  geom_boxplot(alpha = 0.7) +
-  facet_wrap(~Enzyme, scales = "free") +
-  labs(title = "Comparison of Liver Enzymes by Gender",
-       y = "Enzyme Level (U/L)") +
-  theme_minimal()
-```
-A:
-- ALT and AST levels are clearly higher in males, both visually and statistically.
-- ALP shows no strong visual or statistical difference between genders.
-
-Q: Which variables are strongly correlated with each other?
-```{r}
-library(corrplot)
+par(mfrow = c(1, 1))
 ```
 
+Residual diagnostics are used to examine linearity, residual normality, variance consistency, and potentially influential observations.
 
+Statistical significance alone does not establish predictive utility or causality.
 
-Q: What are the correlations among numeric clinical features after removing missing values?
-```{r}
-# Draw a clean and readable heatmap
-corrplot(cor_matrix,
-         method = "color",        # Color instead of circles
-         type = "upper",          # Only upper triangle
-         tl.col = "black",        # Text color
-         tl.srt = 45,             # Label rotation
-         addCoef.col = "black",   # Show coefficients on each cell
-         number.cex = 0.7,        # Coefficient size
-         tl.cex = 0.8,            # Text label size
-         mar = c(0, 0, 2, 0),     # Margins (top adjusted)
-         title = "Correlation Heatmap of Numeric Features",
-         diag = FALSE)            # Don’t display diagonal
+# Classification
+
+## Feature Selection
+
+A binary logistic regression model is developed using demographic characteristics and clinical biomarkers.
+
+Derived group variables and the original disease status column are excluded from the predictor set to prevent direct target leakage.
+
+```{r classification-features}
+predictors <- c(
+  "Age",
+  "Gender",
+  features
+)
+
+model_data <- df %>%
+  select(
+    all_of(predictors),
+    Label
+  )
+
+str(model_data)
 ```
-A:
-- Strong correlations confirm expected clinical relationships (e.g., ALT–AST, Bilirubin–Direct Bilirubin).
-- No evidence of severe multicollinearity (none are ~1 except Bilirubin pair).
 
+## Train-Test Split
 
-Q: Do patterns in liver biomarkers differ across gender or age?
-```{r}
-ggplot(df, aes(x = Aspartate_Aminotransferase, y = Total_Bilirubin)) +
-  geom_point(alpha = 0.6, color = "darkgreen") +
-  geom_smooth(method = "lm", se = FALSE, color = "red") +
-  facet_wrap(~ Gender) +
-  labs(title = "AST vs Total Bilirubin by Gender",
-       x = "AST (U/L)",
-       y = "Total Bilirubin (mg/dL)") +
-  theme_minimal()
-```
-A: There is a gender-based difference in how AST relates to total bilirubin. The association appears stronger in females than in males. This suggests that gender may act as a moderating factor in the AST–bilirubin relationship, and could be considered in predictive modeling or clinical interpretation.
+A stratified 70/30 split is used to preserve the approximate disease class distribution in both subsets.
 
-
-
-Q: Does the relationship between Albumin and Total Bilirubin differ across age groups?
-```{r facet_ast_bilirubin_gender}
-# Create age groups
-df$Age_Group <- cut(df$Age,
-                    breaks = c(0, 30, 50, 70, 100),
-                    labels = c("<=30", "31-50", "51-70", ">70"))
-
-# Plot with facet by age group
-ggplot(df, aes(x = Albumin, y = Total_Bilirubin)) +
-  geom_point(alpha = 0.6, color = "blue") +
-  geom_smooth(method = "lm", se = FALSE, color = "darkred") +
-  facet_wrap(~ Age_Group) +
-  labs(title = "Albumin vs Total Bilirubin by Age Group",
-       x = "Albumin (g/dL)",
-       y = "Total Bilirubin (mg/dL)") +
-  theme_minimal()
-```
-A: There is a consistently negative relationship between albumin and total bilirubin across all age groups, but the strength of this relationship is clearest in middle-aged adults (31–70). In younger and older patients, the pattern is less pronounced, possibly due to smaller sample sizes or greater biological variability.
-
-
-
-
-Q: Can we predict liver disease status based on blood test results using logistic regression?
-```{r}
-library(caTools)
-
-# First, convert Dataset to a binary label: 1 = liver disease, 0 = healthy
-df$Label <- ifelse(df$Dataset == 1, 1, 0)
-
-# Now you can optionally remove the original Dataset column
-df$Dataset <- NULL
-
-# Split the data: 70% train, 30% test
+```{r train-test-split}
 set.seed(123)
-split <- sample.split(df$Label, SplitRatio = 0.7)
-train <- subset(df, split == TRUE)
-test <- subset(df, split == FALSE)
+
+split <- sample.split(
+  model_data$Label,
+  SplitRatio = 0.7
+)
+
+train <- model_data[split, ]
+test <- model_data[!split, ]
+
+data.frame(
+  Dataset = c("Training", "Test"),
+  Records = c(nrow(train), nrow(test)),
+  Disease_Prevalence = c(
+    mean(train$Label),
+    mean(test$Label)
+  )
+)
 ```
 
-```{r}
-# Fit logistic regression model using common features
-logit_model <- glm(Label ~ Age + Gender + Total_Bilirubin + Direct_Bilirubin +
-                     Alkaline_Phosphotase + Alamine_Aminotransferase +
-                     Aspartate_Aminotransferase + Total_Protiens +
-                     Albumin + Albumin_and_Globulin_Ratio,
-                   data = train, family = "binomial")
+```{r split-distribution}
+prop.table(table(train$Label))
+prop.table(table(test$Label))
+```
 
-# View model summary
+## Logistic Regression
+
+```{r logistic-regression}
+model_formula <- reformulate(
+  predictors,
+  response = "Label"
+)
+
+logit_model <- glm(
+  model_formula,
+  data = train,
+  family = binomial(link = "logit")
+)
+
 summary(logit_model)
 ```
-A: 
-- ALT, Albumin, and Total Proteins are the most informative features in this logistic regression model.
-- Higher ALT and Total Proteins increase the likelihood of liver disease.
-- Higher Albumin decreases it, consistent with its role as a marker of liver function.
-- Some expected predictors (like bilirubin) may be non-significant due to multicollinearity or shared variance with other variables.
 
+## Model Coefficients and Odds Ratios
 
+```{r odds-ratios}
+coefficient_summary <- summary(logit_model)$coefficients
 
+odds_ratios <- data.frame(
+  Feature = rownames(coefficient_summary),
+  Coefficient = coefficient_summary[, 1],
+  Odds_Ratio = exp(coefficient_summary[, 1]),
+  CI_Lower = exp(
+    coefficient_summary[, 1] -
+      1.96 * coefficient_summary[, 2]
+  ),
+  CI_Upper = exp(
+    coefficient_summary[, 1] +
+      1.96 * coefficient_summary[, 2]
+  ),
+  P_Value = coefficient_summary[, 4],
+  row.names = NULL
+)
 
-Q: How well does the logistic regression model perform in predicting liver disease on unseen data?
-```{r}
-# Predict probabilities on test set
-test$prob <- predict(logit_model, newdata = test, type = "response")
+knitr::kable(odds_ratios, digits = 4)
+```
 
-# Classify based on threshold 0.5
-test$pred <- ifelse(test$prob >= 0.5, 1, 0)
+Odds ratios describe associations conditional on the other predictors in the model. They should not be interpreted as causal effects.
 
-# Confusion Matrix
-conf_matrix <- table(Predicted = test$pred, Actual = test$Label)
+# Model Evaluation
+
+## Probability Prediction
+
+```{r probability-prediction}
+test$Probability <- predict(
+  logit_model,
+  newdata = test,
+  type = "response"
+)
+
+threshold <- 0.5
+
+test$Prediction <- ifelse(
+  test$Probability >= threshold,
+  1,
+  0
+)
+```
+
+## Confusion Matrix
+
+```{r confusion-matrix}
+conf_matrix <- table(
+  Predicted = factor(
+    test$Prediction,
+    levels = c(0, 1)
+  ),
+  Actual = factor(
+    test$Label,
+    levels = c(0, 1)
+  )
+)
+
 print(conf_matrix)
 ```
-A:
-True Positives (TP): 114 patients were correctly predicted as having liver disease.
-False Positives (FP): 40 healthy individuals were incorrectly predicted as diseased.
-True Negatives (TN): 10 healthy individuals were correctly predicted as healthy.
-False Negatives (FN): 10 patients were incorrectly predicted as healthy.
-```{r}
-TP <- conf_matrix[2, 2]
-TN <- conf_matrix[1, 1]
-FP <- conf_matrix[2, 1]
-FN <- conf_matrix[1, 2]
 
-sensitivity <- TP / (TP + FN)
-specificity <- TN / (TN + FP)
-accuracy <- (TP + TN) / sum(conf_matrix)
+```{r confusion-matrix-plot}
+confusion_data <- as.data.frame(conf_matrix)
 
-data.frame(Accuracy = accuracy, Sensitivity = sensitivity, Specificity = specificity)
+ggplot(
+  confusion_data,
+  aes(x = Actual, y = Predicted, fill = Freq)
+) +
+  geom_tile(color = "white") +
+  geom_text(
+    aes(label = Freq),
+    size = 6
+  ) +
+  scale_fill_gradient(
+    low = "#E8F0F5",
+    high = "#467A91"
+  ) +
+  scale_x_discrete(
+    labels = c("No Disease", "Disease")
+  ) +
+  scale_y_discrete(
+    labels = c("No Disease", "Disease")
+  ) +
+  labs(
+    title = "Logistic Regression Confusion Matrix",
+    x = "Actual Class",
+    y = "Predicted Class",
+    fill = "Count"
+  ) +
+  theme_minimal()
 ```
 
-### Interactive dashboard
-```{r}
-library(shiny)
+## Classification Metrics
 
-# Load the liver dataset
-df <- read.csv("/users/ali/Desktop/indian_liver_patient.csv")
-df <- na.omit(df)  # Remove missing values
-df$Label <- ifelse(df$Dataset == 1, "Liver Disease", "Healthy")
+```{r classification-metrics}
+TN <- conf_matrix["0", "0"]
+FN <- conf_matrix["0", "1"]
+FP <- conf_matrix["1", "0"]
+TP <- conf_matrix["1", "1"]
 
-# UI
-iu <- fluidPage(
-  titlePanel("Liver Disease Analysis (Interactive Dashboard)"),
+safe_divide <- function(numerator, denominator) {
+  if (denominator == 0) {
+    return(NA_real_)
+  }
+
+  numerator / denominator
+}
+
+accuracy <- safe_divide(
+  TP + TN,
+  TP + TN + FP + FN
+)
+
+sensitivity <- safe_divide(
+  TP,
+  TP + FN
+)
+
+specificity <- safe_divide(
+  TN,
+  TN + FP
+)
+
+precision <- safe_divide(
+  TP,
+  TP + FP
+)
+
+f1_score <- safe_divide(
+  2 * TP,
+  2 * TP + FP + FN
+)
+
+balanced_accuracy <- (
+  sensitivity + specificity
+) / 2
+
+metrics <- data.frame(
+  Metric = c(
+    "Accuracy",
+    "Sensitivity",
+    "Specificity",
+    "Precision",
+    "F1 Score",
+    "Balanced Accuracy"
+  ),
+  Value = c(
+    accuracy,
+    sensitivity,
+    specificity,
+    precision,
+    f1_score,
+    balanced_accuracy
+  )
+)
+
+knitr::kable(metrics, digits = 4)
+```
+
+## ROC Curve and AUC
+
+```{r roc-auc}
+roc_result <- roc(
+  response = test$Label,
+  predictor = test$Probability,
+  levels = c(0, 1),
+  direction = "<",
+  quiet = TRUE
+)
+
+auc_value <- as.numeric(auc(roc_result))
+
+auc_ci <- ci.auc(roc_result)
+
+data.frame(
+  ROC_AUC = auc_value,
+  CI_Lower = as.numeric(auc_ci[1]),
+  CI_Upper = as.numeric(auc_ci[3])
+)
+```
+
+```{r roc-plot}
+plot(
+  roc_result,
+  col = "#467A91",
+  lwd = 2,
+  legacy.axes = TRUE,
+  main = paste(
+    "ROC Curve - AUC:",
+    round(auc_value, 3)
+  )
+)
+```
+
+## Majority-Class Baseline
+
+The baseline predicts the most frequent class observed in the training dataset for every test observation.
+
+```{r baseline-comparison}
+majority_class <- as.numeric(
+  names(which.max(table(train$Label)))
+)
+
+baseline_predictions <- rep(
+  majority_class,
+  nrow(test)
+)
+
+baseline_accuracy <- mean(
+  baseline_predictions == test$Label
+)
+
+baseline_sensitivity <- mean(
+  baseline_predictions[test$Label == 1] == 1
+)
+
+baseline_specificity <- mean(
+  baseline_predictions[test$Label == 0] == 0
+)
+
+baseline_balanced_accuracy <- (
+  baseline_sensitivity + baseline_specificity
+) / 2
+
+comparison <- data.frame(
+  Model = c(
+    "Majority-Class Baseline",
+    "Logistic Regression"
+  ),
+  Accuracy = c(
+    baseline_accuracy,
+    accuracy
+  ),
+  Sensitivity = c(
+    baseline_sensitivity,
+    sensitivity
+  ),
+  Specificity = c(
+    baseline_specificity,
+    specificity
+  ),
+  Balanced_Accuracy = c(
+    baseline_balanced_accuracy,
+    balanced_accuracy
+  )
+)
+
+knitr::kable(comparison, digits = 4)
+```
+
+```{r baseline-visualization}
+comparison_long <- comparison %>%
+  pivot_longer(
+    cols = -Model,
+    names_to = "Metric",
+    values_to = "Value"
+  )
+
+ggplot(
+  comparison_long,
+  aes(x = Metric, y = Value, fill = Model)
+) +
+  geom_col(position = "dodge") +
+  scale_y_continuous(
+    limits = c(0, 1)
+  ) +
+  labs(
+    title = "Logistic Regression vs Majority-Class Baseline",
+    x = NULL,
+    y = "Score",
+    fill = "Model"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(
+      angle = 20,
+      hjust = 1
+    )
+  )
+```
+
+## Predicted Probability Distribution
+
+```{r probability-distribution}
+ggplot(
+  test,
+  aes(
+    x = Probability,
+    fill = factor(Label)
+  )
+) +
+  geom_histogram(
+    bins = 25,
+    position = "identity",
+    alpha = 0.6
+  ) +
+  geom_vline(
+    xintercept = threshold,
+    linetype = "dashed"
+  ) +
+  labs(
+    title = "Predicted Probabilities by Actual Class",
+    x = "Predicted Probability of Liver Disease",
+    y = "Frequency",
+    fill = "Actual Class"
+  ) +
+  theme_minimal()
+```
+
+# Results and Interpretation
+
+```{r results-summary, echo=FALSE, results='asis'}
+cat(
+  sprintf(
+    paste0(
+      "The logistic regression model was evaluated on ",
+      "%d held-out records using a classification threshold of %.2f.\n\n",
+      "- Accuracy: %.1f%%\n",
+      "- Sensitivity: %.1f%%\n",
+      "- Specificity: %.1f%%\n",
+      "- Precision: %.1f%%\n",
+      "- F1 score: %.3f\n",
+      "- Balanced accuracy: %.3f\n",
+      "- ROC-AUC: %.3f\n",
+      "- Majority-class baseline accuracy: %.1f%%\n\n"
+    ),
+    nrow(test),
+    threshold,
+    accuracy * 100,
+    sensitivity * 100,
+    specificity * 100,
+    precision * 100,
+    f1_score,
+    balanced_accuracy,
+    auc_value,
+    baseline_accuracy * 100
+  )
+)
+
+if (accuracy <= baseline_accuracy) {
+  cat(
+    paste(
+      "The model does not outperform the majority-class",
+      "baseline in terms of accuracy.",
+      "Class-specific metrics and ROC-AUC provide",
+      "additional information about its performance.\n"
+    )
+  )
+} else {
+  cat(
+    paste(
+      "The model achieves higher accuracy than the",
+      "majority-class baseline on this test split.\n"
+    )
+  )
+}
+
+if (sensitivity > specificity) {
+  cat(
+    paste(
+      "\nThe model identifies disease cases more effectively",
+      "than non-disease cases, indicating an imbalance",
+      "between sensitivity and specificity.\n"
+    )
+  )
+}
+```
+
+# Interactive Dashboard
+
+The Shiny dashboard allows users to explore clinical biomarker distributions and compare measurements across disease status and gender.
+
+The dashboard is designed for exploratory analysis rather than individual disease prediction.
+
+Run the following chunk interactively to launch the application.
+
+```{r interactive-dashboard, eval=FALSE}
+dashboard_data <- df
+
+ui <- fluidPage(
+  titlePanel("Liver Disease Biomarker Explorer"),
+
   sidebarLayout(
     sidebarPanel(
-      selectInput("var", "Select Feature:", 
-                  choices = names(df)[sapply(df, is.numeric)],
-                  selected = "Total_Bilirubin"),
-      radioButtons("group", "Compare By:", 
-                   choices = c("Gender", "Label"),
-                   selected = "Label")
+      selectInput(
+        "feature",
+        "Select Biomarker:",
+        choices = features,
+        selected = "Total_Bilirubin"
+      ),
+
+      radioButtons(
+        "group",
+        "Compare By:",
+        choices = c(
+          "Disease Status" = "Group",
+          "Gender" = "Gender"
+        ),
+        selected = "Group"
+      )
     ),
+
     mainPanel(
       plotOutput("boxplot"),
-      verbatimTextOutput("summary"),
+
+      h4("Descriptive Statistics"),
+      tableOutput("summary"),
+
+      h4("Statistical Comparison"),
       verbatimTextOutput("test_result")
     )
   )
 )
 
-# Server
-server <- function(input, output) {
+server <- function(input, output, session) {
 
   output$boxplot <- renderPlot({
-    ggplot(df, aes_string(x = input$group, y = input$var, fill = input$group)) +
-      geom_boxplot() +
-      labs(title = paste("Boxplot of", input$var, "by", input$group),
-           x = input$group, y = input$var) +
-      theme_minimal()
+    ggplot(
+      dashboard_data,
+      aes(
+        x = .data[[input$group]],
+        y = .data[[input$feature]],
+        fill = .data[[input$group]]
+      )
+    ) +
+      geom_boxplot(alpha = 0.8) +
+      labs(
+        title = paste(
+          input$feature,
+          "by",
+          input$group
+        ),
+        x = input$group,
+        y = input$feature
+      ) +
+      theme_minimal() +
+      theme(legend.position = "none")
   })
 
-  output$summary <- renderPrint({
-    df %>% group_by(!!sym(input$group)) %>% 
-      summarise(Mean = mean(.data[[input$var]]), 
-                SD = sd(.data[[input$var]]))
-  })
+  output$summary <- renderTable({
+    dashboard_data %>%
+      group_by(.data[[input$group]]) %>%
+      summarise(
+        Count = n(),
+        Mean = mean(.data[[input$feature]]),
+        SD = sd(.data[[input$feature]]),
+        Median = median(.data[[input$feature]]),
+        IQR = IQR(.data[[input$feature]]),
+        .groups = "drop"
+      )
+  }, digits = 3)
 
   output$test_result <- renderPrint({
-    g <- input$group
-    v <- input$var
-    result <- wilcox.test(df[[v]] ~ df[[g]])
-    cat("Wilcoxon Rank-Sum Test\n")
+    test_formula <- reformulate(
+      input$group,
+      response = input$feature
+    )
+
+    result <- wilcox.test(
+      test_formula,
+      data = dashboard_data,
+      exact = FALSE
+    )
+
     print(result)
-    cat("\nInterpretation:\n")
-    if (result$p.value < 0.05) {
-      cat("Significant difference between groups (p < 0.05)")
-    } else {
-      cat("No significant difference between groups (p >= 0.05)")
-    }
+
+    cat(
+      "\nThis is an exploratory, unadjusted statistical comparison.\n"
+    )
   })
 }
 
-# Run the app
-shinyApp(ui = iu, server = server)
-
+shinyApp(ui = ui, server = server)
 ```
 
-Q: Does the mean Alkaline Phosphatase level differ significantly between patients with and without liver disease?
-```{r}
-aov_model <- aov(Alkaline_Phosphotase ~ Label, data = df)
-summary(aov_model)
+# Limitations
+
+- The dataset is relatively small and contains an imbalanced disease class distribution.
+- Complete-case analysis may introduce selection bias.
+- Unique patient identifiers are unavailable, preventing reliable patient-level duplicate detection and patient-level splitting.
+- Identical records may appear in both training and test subsets.
+- Statistical associations do not establish causal relationships.
+- Linear regression assumptions may not hold for strongly skewed clinical biomarkers.
+- Model evaluation is based on a single train-test split.
+- The classification threshold is fixed at 0.5.
+- The model has not undergone external clinical validation.
+- The dataset may not represent broader patient populations.
+
+# Future Work
+
+- Investigate the impact of duplicate records on model performance.
+- Apply repeated stratified cross-validation.
+- Compare logistic regression with alternative classification algorithms.
+- Investigate class weighting and threshold optimization using training data.
+- Evaluate probability calibration and precision-recall performance.
+- Assess model interpretability and feature stability.
+- Perform external validation using an independent clinical dataset.
+
+# Reproducibility
+
+```{r session-information}
+sessionInfo()
 ```
-A:
-- Most liver markers (bilirubin, ALT, AST, ALP, albumin) are significantly associated with liver disease.
-- Albumin shows consistent importance across multiple tests: Wilcoxon, regression, and logistic models.
-- Logistic model has high sensitivity but low specificity.
-- Gender and age affect some markers and should be considered in modeling.
-- Regression and correlation results help confirm biological relationships
-
-
-### Group-wise mean using tapply
-Q: What is the average Alkaline Phosphatase (ALP) level in patients with and without liver disease?
-
-```{r}
-tapply(df$Alkaline_Phosphotase, df$Label, mean, na.rm = TRUE)
-```
-A: 
-Dataset = 1 → Patients with liver disease (Case)
--> Mean ALP = 319.54 U/L
-Dataset = 2 → Healthy individuals (Control)
--> Mean ALP = 220.68 U/L
-
-
-
-
-Q: Are there significant differences in liver enzyme levels between patients with and without liver disease, after correcting for multiple comparisons?
-Multiple t-tests for Enzymes and Bonferroni Correction
-We compare the mean levels of three liver enzymes between patients and non-patients using independent t-tests. Since multiple comparisons increase the risk of Type I error, we apply Bonferroni correction.
-
-```{r}
-# Perform t-tests for 3 enzymes
-p1 <- t.test(Alkaline_Phosphotase ~ Dataset, data = df)$p.value
-p2 <- t.test(Alamine_Aminotransferase ~ Dataset, data = df)$p.value
-p3 <- t.test(Aspartate_Aminotransferase ~ Dataset, data = df)$p.value
-
-# Combine p-values
-raw_p <- c(p1, p2, p3)
-
-# Apply Bonferroni correction
-adjusted_p <- p.adjust(raw_p, method = "bonferroni")
-
-# Show raw and adjusted p-values
-data.frame(Enzyme = c("Alkaline_Phosphotase", "Alamine_Aminotransferase", "Aspartate_Aminotransferase"),
-           Raw_P = raw_p,
-           Adjusted_P = adjusted_p)
-```
-A:
-- All three enzymes show highly significant differences between patients and healthy controls even after Bonferroni correction.
-- These findings confirm that ALP, ALT, and AST are strongly associated with liver disease.
-- The correction ensures your results are robust to multiple testing and not false positives.
