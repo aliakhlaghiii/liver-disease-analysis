@@ -1,6 +1,7 @@
 # Liver disease classification and biomarker analysis in R
-[View Full Analysis Report](https://aliakhlaghiii.github.io/liver-disease-analysis/indian_liver_disease.html)
 How well can routine blood tests and demographic data distinguish people with and without a recorded liver disease diagnosis? This project explores that question using the Indian Liver Patient Dataset. The [R Markdown notebook](indian_liver_disease.Rmd) combines statistical analysis, a logistic regression classifier and an interactive Shiny dashboard.
+
+[View Full Analysis Report](https://aliakhlaghiii.github.io/liver-disease-analysis/indian_liver_disease.html)
 
 ## Key finding
 
