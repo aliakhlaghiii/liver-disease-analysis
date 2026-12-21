@@ -49,7 +49,6 @@ po/*~
 rsconnect/
 
 data/*.csv
-*.html
 .Rhistory
 .RData
 .Rproj.user/
