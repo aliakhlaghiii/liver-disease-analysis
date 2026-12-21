@@ -1,68 +1,217 @@
-# Liver disease classification and biomarker analysis in R
-How well can routine blood tests and demographic data distinguish people with and without a recorded liver disease diagnosis? This project explores that question using the Indian Liver Patient Dataset. The [R Markdown notebook](indian_liver_disease.Rmd) combines statistical analysis, a logistic regression classifier and an interactive Shiny dashboard.
+# Liver Disease Classification and Biomarker Analysis
 
-[View Full Analysis Report](https://aliakhlaghiii.github.io/liver-disease-analysis/indian_liver_disease.html)
+An R-based data science project investigating associations between clinical biomarkers and liver disease status through exploratory data analysis, statistical hypothesis testing, regression analysis, and binary classification.
 
-## Key finding
+Originally developed as a university project, this repository demonstrates an end-to-end statistical analysis and machine learning workflow using clinical tabular data.
 
-At a probability threshold of 0.5, the classifier identified **114 of 124 cases** but also flagged **40 of 50 controls**. Its 71.3% accuracy matched a simple baseline that labelled every record as a case. Looking at sensitivity and specificity separately makes this trade-off clear.
+**[View Full Analysis Report](https://aliakhlaghiii.github.io/liver-disease-analysis/indian_liver_disease.html)**
 
-| Held-out set | Predicted disease | Predicted no disease |
+## Project Objectives
+
+- Assess clinical data quality and missing values.
+- Explore demographic characteristics and biomarker distributions.
+- Investigate statistical differences between disease and control groups.
+- Examine correlations and regression relationships between clinical variables.
+- Develop and evaluate a binary logistic regression classifier.
+- Provide an interactive dashboard for biomarker exploration.
+
+## Dataset
+
+The project uses the Indian Liver Patient Dataset (ILPD), containing 583 records with demographic information, biochemical measurements, and recorded liver disease status.
+
+| Variable | Description |
+|---|---|
+| Age | Patient age |
+| Gender | Patient gender |
+| Total Bilirubin | Total bilirubin concentration |
+| Direct Bilirubin | Direct bilirubin concentration |
+| ALP | Alkaline phosphatase |
+| ALT | Alanine aminotransferase |
+| AST | Aspartate aminotransferase |
+| Total Proteins | Total protein concentration |
+| Albumin | Albumin concentration |
+| A/G Ratio | Albumin-to-globulin ratio |
+| Dataset | Recorded liver disease status |
+
+**Data source:** [Indian Liver Patient Records — Kaggle](https://www.kaggle.com/datasets/uciml/indian-liver-patient-records)
+
+## Methodology
+
+| Stage | Methods |
+|---|---|
+| Data quality assessment | Schema validation, missing value analysis, duplicate detection |
+| Data preprocessing | Complete-case analysis, categorical encoding, target transformation |
+| Exploratory analysis | Descriptive statistics, histograms, boxplots, demographic distributions |
+| Statistical testing | Shapiro-Wilk, Wilcoxon rank-sum, Chi-square, Kruskal-Wallis |
+| Multiple testing correction | Bonferroni correction |
+| Correlation analysis | Spearman correlation |
+| Regression analysis | Univariate and multiple linear regression, residual diagnostics |
+| Classification | Binary logistic regression |
+| Model validation | Stratified 70/30 train-test split |
+| Model evaluation | Confusion matrix, classification metrics, ROC-AUC, baseline comparison |
+| Interactive visualization | Shiny dashboard |
+
+## Key Statistical Findings
+
+Seven of the eight investigated biochemical biomarkers showed statistically significant differences between the disease and control groups after Bonferroni correction.
+
+| Biomarker | Disease Median | Control Median | Significant |
+|---|---:|---:|---|
+| AST | 53.00 | 29.00 | Yes |
+| Total Bilirubin | 1.40 | 0.80 | Yes |
+| Direct Bilirubin | 0.50 | 0.20 | Yes |
+| ALT | 41.00 | 28.00 | Yes |
+| ALP | 229.00 | 187.00 | Yes |
+| A/G Ratio | 0.90 | 1.00 | Yes |
+| Albumin | 3.00 | 3.40 | Yes |
+| Total Proteins | 6.55 | 6.60 | No |
+
+The disease group exhibited higher median bilirubin and liver enzyme measurements, alongside lower median albumin levels and albumin-to-globulin ratios.
+
+These findings describe statistical associations within the dataset and do not establish causal relationships or independent diagnostic utility.
+
+## Model Performance
+
+A binary logistic regression model was evaluated on 174 held-out records using a fixed classification threshold of 0.50.
+
+| Metric | Result |
+|---|---:|
+| Accuracy | 71.3% |
+| Sensitivity | 91.9% |
+| Specificity | 20.0% |
+| Precision | 74.0% |
+| F1 Score | 0.820 |
+| Balanced Accuracy | 0.560 |
+| ROC-AUC | 0.764 |
+| Majority-Class Baseline Accuracy | 71.3% |
+
+### Confusion Matrix
+
+| | Actual Disease | Actual No Disease |
 |---|---:|---:|
-| Recorded disease | 114 | 10 |
-| No recorded disease | 40 | 10 |
+| Predicted Disease | 114 | 40 |
+| Predicted No Disease | 10 | 10 |
 
-| Metric | Calculation | Result |
-|---|---:|---:|
-| Sensitivity | 114 / 124 | 91.9% |
-| Specificity | 10 / 50 | 20.0% |
-| Accuracy | 124 / 174 | 71.3% |
+### Interpretation
 
-These figures come from the confusion matrix reported in the notebook. They describe a single train/test split. The model has no external validation and is intended for educational use only.
+The model demonstrated moderate discrimination, achieving a ROC-AUC of 0.764. However, its accuracy did not exceed the majority-class baseline.
 
-## Analysis
+High sensitivity and low specificity indicate that the classifier identifies disease cases more effectively than non-disease cases.
 
-- **Explore the data.** Inspect 583 records, check missing values and remove incomplete rows. Compare demographic characteristics and laboratory measurements across groups.
-- **Investigate associations.** Examine correlations and fit linear regression models for total bilirubin. Compare liver enzyme levels across groups and apply a Bonferroni correction to the three enzyme t-tests.
-- **Evaluate classification.** Fit a binary logistic regression using age, gender and laboratory measurements. Split the data by class into 70% training and 30% test sets with a random seed of 123.
+The results highlight the importance of evaluating classification models using class-specific metrics rather than relying solely on accuracy, particularly when working with imbalanced clinical datasets.
 
-## Interactive dashboard
+## Interactive Shiny Dashboard
 
-Select a measurement such as total bilirubin and group the observations by disease status or gender. The Shiny app updates a box plot, group means, standard deviations and a Wilcoxon rank-sum test. The dashboard explores observed measurements. It does not generate individual risk predictions.
+The standalone Shiny application provides an interactive interface for exploring clinical biomarkers.
 
-## Run locally
+Features include:
 
-1. Clone the repository and open RStudio in the project directory.
+- Interactive biomarker selection.
+- Comparisons by disease status and gender.
+- Dynamic boxplot visualization.
+- Group-level descriptive statistics.
+- Exploratory Wilcoxon rank-sum testing.
 
-   ```bash
-   git clone https://github.com/aliakhlaghiii/tabular-classification.git
-   cd tabular-classification
-   ```
+The dashboard is designed for exploratory data analysis rather than individual disease prediction.
 
-2. Download [Indian Liver Patient Records from Kaggle](https://www.kaggle.com/datasets/uciml/indian-liver-patient-records). Place `indian_liver_patient.csv` beside `indian_liver_disease.Rmd`. The CSV is not included in this repository. Keep the original column names and the `Dataset` labels of 1 for cases and 2 for controls.
+## Technologies
 
-3. Install the dependencies once in the R console.
+- **Programming:** R
+- **Data manipulation:** dplyr, tidyr
+- **Visualization:** ggplot2, corrplot
+- **Statistical analysis:** R stats
+- **Machine learning and evaluation:** caTools, pROC
+- **Interactive applications:** Shiny
+- **Reporting:** R Markdown, knitr, Pandoc
+- **Version control and report hosting:** Git, GitHub, GitHub Pages
 
-   ```r
-   install.packages(c("rmarkdown", "knitr", "ggplot2", "dplyr", "tidyr",
-                      "corrplot", "caTools", "shiny"))
-   ```
+## Installation and Usage
 
-4. Open `indian_liver_disease.Rmd`. Run the following in the console before the first plot, which appears before the notebook loads ggplot2.
+### Prerequisites
 
-   ```r
-   library(ggplot2)
-   library(dplyr)
-   ```
+- R
+- Pandoc
+- Git
 
-5. Run the analysis chunks in order through the classification metrics. To launch the app, go to **Interactive dashboard** and replace the machine-specific CSV path in that chunk with the following line.
+### 1. Clone the repository
 
-   ```r
-   df <- read.csv("indian_liver_patient.csv")
-   ```
+```bash
+git clone https://github.com/aliakhlaghiii/liver-disease-analysis.git
+cd liver-disease-analysis
+```
 
-   Run the dashboard chunk interactively. Stop the app before continuing with the remaining analysis.
+### 2. Install dependencies
 
-## Further evaluation
+```bash
+Rscript requirements.R
+```
 
-A useful next step would be to compare probability thresholds using cross-validation on the training data, then evaluate the selected threshold on an independent test set. This would show how much sensitivity changes when reducing false positives.
+### 3. Download the dataset
+
+Download the dataset from [Kaggle](https://www.kaggle.com/datasets/uciml/indian-liver-patient-records) and place the CSV file at:
+
+```text
+data/indian_liver_patient.csv
+```
+
+The dataset is not included in this repository.
+
+### 4. Generate the analysis report
+
+```bash
+Rscript -e 'rmarkdown::render("indian_liver_disease.Rmd")'
+```
+
+This generates `indian_liver_disease.html`, containing the complete analysis, statistical results, visualizations, and model evaluation.
+
+### 5. Launch the interactive dashboard
+
+```bash
+Rscript -e 'shiny::runApp(".", launch.browser = TRUE)'
+```
+
+The Shiny dashboard runs locally. The static analysis report is hosted separately through GitHub Pages.
+
+## Repository Structure
+
+```text
+liver-disease-analysis/
+├── data/
+│   └── indian_liver_patient.csv
+├── app.R
+├── indian_liver_disease.Rmd
+├── indian_liver_disease.html
+├── requirements.R
+├── README.md
+└── .gitignore
+```
+
+The `data/` directory and its CSV file must be prepared locally.
+
+## Limitations
+
+- Relatively small and imbalanced clinical dataset.
+- Potential selection bias introduced by complete-case analysis.
+- Absence of unique patient identifiers.
+- Potential overlap of identical records between training and test subsets.
+- Model evaluation based on a single train-test split.
+- Fixed classification threshold without optimization.
+- Limited specificity and generalizability.
+- No external clinical validation.
+
+## Reproducibility
+
+The analysis uses a fixed random seed of `123`, documented preprocessing steps, explicit statistical methods, and a dependency installation script.
+
+R session information is included at the end of the generated analysis report to document the computational environment.
+
+## Disclaimer
+
+This project was developed for academic and educational purposes. The statistical findings, classification model, and interactive dashboard are not intended for clinical diagnosis, treatment recommendations, or medical decision-making.
+
+## Author
+
+**Ali Akhlaghi**
+
+- [GitHub](https://github.com/aliakhlaghiii)
+- [Portfolio](https://aliakhlaghiii.github.io/)
