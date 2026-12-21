@@ -3576,108 +3576,15 @@ cases, indicating an imbalance between sensitivity and specificity.</p>
 <div id="interactive-dashboard" class="section level1" number="13">
 <h1><span class="header-section-number">13</span> Interactive
 Dashboard</h1>
-<p>The Shiny dashboard allows users to explore clinical biomarker
-distributions and compare measurements across disease status and
-gender.</p>
-<p>The dashboard is designed for exploratory analysis rather than
-individual disease prediction.</p>
-<p>Run the following chunk interactively to launch the application.</p>
-<pre class="r"><code>dashboard_data &lt;- df
-
-ui &lt;- fluidPage(
-  titlePanel(&quot;Liver Disease Biomarker Explorer&quot;),
-
-  sidebarLayout(
-    sidebarPanel(
-      selectInput(
-        &quot;feature&quot;,
-        &quot;Select Biomarker:&quot;,
-        choices = features,
-        selected = &quot;Total_Bilirubin&quot;
-      ),
-
-      radioButtons(
-        &quot;group&quot;,
-        &quot;Compare By:&quot;,
-        choices = c(
-          &quot;Disease Status&quot; = &quot;Group&quot;,
-          &quot;Gender&quot; = &quot;Gender&quot;
-        ),
-        selected = &quot;Group&quot;
-      )
-    ),
-
-    mainPanel(
-      plotOutput(&quot;boxplot&quot;),
-
-      h4(&quot;Descriptive Statistics&quot;),
-      tableOutput(&quot;summary&quot;),
-
-      h4(&quot;Statistical Comparison&quot;),
-      verbatimTextOutput(&quot;test_result&quot;)
-    )
-  )
-)
-
-server &lt;- function(input, output, session) {
-
-  output$boxplot &lt;- renderPlot({
-    ggplot(
-      dashboard_data,
-      aes(
-        x = .data[[input$group]],
-        y = .data[[input$feature]],
-        fill = .data[[input$group]]
-      )
-    ) +
-      geom_boxplot(alpha = 0.8) +
-      labs(
-        title = paste(
-          input$feature,
-          &quot;by&quot;,
-          input$group
-        ),
-        x = input$group,
-        y = input$feature
-      ) +
-      theme_minimal() +
-      theme(legend.position = &quot;none&quot;)
-  })
-
-  output$summary &lt;- renderTable({
-    dashboard_data %&gt;%
-      group_by(.data[[input$group]]) %&gt;%
-      summarise(
-        Count = n(),
-        Mean = mean(.data[[input$feature]]),
-        SD = sd(.data[[input$feature]]),
-        Median = median(.data[[input$feature]]),
-        IQR = IQR(.data[[input$feature]]),
-        .groups = &quot;drop&quot;
-      )
-  }, digits = 3)
-
-  output$test_result &lt;- renderPrint({
-    test_formula &lt;- reformulate(
-      input$group,
-      response = input$feature
-    )
-
-    result &lt;- wilcox.test(
-      test_formula,
-      data = dashboard_data,
-      exact = FALSE
-    )
-
-    print(result)
-
-    cat(
-      &quot;\nThis is an exploratory, unadjusted statistical comparison.\n&quot;
-    )
-  })
-}
-
-shinyApp(ui = ui, server = server)</code></pre>
+<p>A standalone Shiny application is available in
+<code>app.R</code>.</p>
+<p>The dashboard provides interactive biomarker visualization,
+group-level descriptive statistics, and exploratory statistical
+comparisons by disease status and gender.</p>
+<p>To launch the dashboard from the project directory:</p>
+<pre class="r"><code>shiny::runApp(&quot;.&quot;)</code></pre>
+<p>The application is intended for exploratory analysis, not clinical
+diagnosis or individual risk prediction.</p>
 </div>
 <div id="limitations" class="section level1" number="14">
 <h1><span class="header-section-number">14</span> Limitations</h1>
@@ -3735,22 +3642,21 @@ dataset.</li>
 ## [1] stats     graphics  grDevices utils     datasets  methods   base     
 ## 
 ## other attached packages:
-## [1] shiny_1.10.0   pROC_1.18.5    caTools_1.18.3 corrplot_0.95  tidyr_1.3.1   
-## [6] dplyr_1.1.4    ggplot2_3.5.2 
+## [1] pROC_1.18.5    caTools_1.18.3 corrplot_0.95  tidyr_1.3.1    dplyr_1.1.4   
+## [6] ggplot2_3.5.2 
 ## 
 ## loaded via a namespace (and not attached):
 ##  [1] Matrix_1.7-3       gtable_0.3.6       jsonlite_2.0.0     compiler_4.5.0    
-##  [5] promises_1.3.2     tidyselect_1.2.1   Rcpp_1.0.14        bitops_1.0-9      
-##  [9] later_1.4.2        jquerylib_0.1.4    splines_4.5.0      scales_1.4.0      
-## [13] yaml_2.3.10        fastmap_1.2.0      lattice_0.22-7     mime_0.13         
-## [17] R6_2.6.1           plyr_1.8.9         labeling_0.4.3     generics_0.1.3    
-## [21] knitr_1.50         tibble_3.2.1       bslib_0.9.0        pillar_1.10.2     
-## [25] RColorBrewer_1.1-3 rlang_1.1.6        cachem_1.1.0       httpuv_1.6.16     
-## [29] xfun_0.52          sass_0.4.10        cli_3.6.5          mgcv_1.9-3        
-## [33] withr_3.0.2        magrittr_2.0.3     digest_0.6.37      grid_4.5.0        
-## [37] xtable_1.8-4       nlme_3.1-168       lifecycle_1.0.4    vctrs_0.6.5       
-## [41] evaluate_1.0.3     glue_1.8.0         farver_2.1.2       rmarkdown_2.29    
-## [45] purrr_1.0.4        tools_4.5.0        pkgconfig_2.0.3    htmltools_0.5.8.1</code></pre>
+##  [5] tidyselect_1.2.1   Rcpp_1.0.14        bitops_1.0-9       jquerylib_0.1.4   
+##  [9] splines_4.5.0      scales_1.4.0       yaml_2.3.10        fastmap_1.2.0     
+## [13] lattice_0.22-7     R6_2.6.1           plyr_1.8.9         labeling_0.4.3    
+## [17] generics_0.1.3     knitr_1.50         tibble_3.2.1       bslib_0.9.0       
+## [21] pillar_1.10.2      RColorBrewer_1.1-3 rlang_1.1.6        cachem_1.1.0      
+## [25] xfun_0.52          sass_0.4.10        cli_3.6.5          mgcv_1.9-3        
+## [29] withr_3.0.2        magrittr_2.0.3     digest_0.6.37      grid_4.5.0        
+## [33] nlme_3.1-168       lifecycle_1.0.4    vctrs_0.6.5        evaluate_1.0.3    
+## [37] glue_1.8.0         farver_2.1.2       rmarkdown_2.29     purrr_1.0.4       
+## [41] tools_4.5.0        pkgconfig_2.0.3    htmltools_0.5.8.1</code></pre>
 </div>
 
 

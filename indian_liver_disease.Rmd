@@ -25,7 +25,6 @@ library(tidyr)
 library(corrplot)
 library(caTools)
 library(pROC)
-library(shiny)
 
 set.seed(123)
 ```
@@ -1154,110 +1153,20 @@ if (sensitivity > specificity) {
 
 # Interactive Dashboard
 
-The Shiny dashboard allows users to explore clinical biomarker distributions and compare measurements across disease status and gender.
+A standalone Shiny application is available in `app.R`.
 
-The dashboard is designed for exploratory analysis rather than individual disease prediction.
+The dashboard provides interactive biomarker visualization,
+group-level descriptive statistics, and exploratory
+statistical comparisons by disease status and gender.
 
-Run the following chunk interactively to launch the application.
+To launch the dashboard from the project directory:
 
-```{r interactive-dashboard, eval=FALSE}
-dashboard_data <- df
-
-ui <- fluidPage(
-  titlePanel("Liver Disease Biomarker Explorer"),
-
-  sidebarLayout(
-    sidebarPanel(
-      selectInput(
-        "feature",
-        "Select Biomarker:",
-        choices = features,
-        selected = "Total_Bilirubin"
-      ),
-
-      radioButtons(
-        "group",
-        "Compare By:",
-        choices = c(
-          "Disease Status" = "Group",
-          "Gender" = "Gender"
-        ),
-        selected = "Group"
-      )
-    ),
-
-    mainPanel(
-      plotOutput("boxplot"),
-
-      h4("Descriptive Statistics"),
-      tableOutput("summary"),
-
-      h4("Statistical Comparison"),
-      verbatimTextOutput("test_result")
-    )
-  )
-)
-
-server <- function(input, output, session) {
-
-  output$boxplot <- renderPlot({
-    ggplot(
-      dashboard_data,
-      aes(
-        x = .data[[input$group]],
-        y = .data[[input$feature]],
-        fill = .data[[input$group]]
-      )
-    ) +
-      geom_boxplot(alpha = 0.8) +
-      labs(
-        title = paste(
-          input$feature,
-          "by",
-          input$group
-        ),
-        x = input$group,
-        y = input$feature
-      ) +
-      theme_minimal() +
-      theme(legend.position = "none")
-  })
-
-  output$summary <- renderTable({
-    dashboard_data %>%
-      group_by(.data[[input$group]]) %>%
-      summarise(
-        Count = n(),
-        Mean = mean(.data[[input$feature]]),
-        SD = sd(.data[[input$feature]]),
-        Median = median(.data[[input$feature]]),
-        IQR = IQR(.data[[input$feature]]),
-        .groups = "drop"
-      )
-  }, digits = 3)
-
-  output$test_result <- renderPrint({
-    test_formula <- reformulate(
-      input$group,
-      response = input$feature
-    )
-
-    result <- wilcox.test(
-      test_formula,
-      data = dashboard_data,
-      exact = FALSE
-    )
-
-    print(result)
-
-    cat(
-      "\nThis is an exploratory, unadjusted statistical comparison.\n"
-    )
-  })
-}
-
-shinyApp(ui = ui, server = server)
+```r
+shiny::runApp(".")
 ```
+
+The application is intended for exploratory analysis,
+not clinical diagnosis or individual risk prediction.
 
 # Limitations
 
